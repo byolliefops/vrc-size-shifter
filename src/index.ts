@@ -1,4 +1,5 @@
 import {Client} from "node-osc";
+import {OscClient} from "models/oscClient";
 import {parseArgs} from "util";
 import {OscServer} from "models/oscServer";
 import {Session} from "models/session";
@@ -34,7 +35,7 @@ let currentSession: Session;
 let firstEyeHeight: number = -1;
 
 // OSC
-let oscClient: Client;
+let oscClient: OscClient;
 let oscServer: OscServer;
 let isOSCConnected: boolean = false;
 let heartbeatTimeout: NodeJS.Timeout;
@@ -129,14 +130,7 @@ const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
         currentSession.setScaleRate(value * 100);
         currentSession.save();
 
-        oscClient.send("/avatar/parameters/VRCScaler/Rate/Meters", {
-            type: 'float',
-            value: 0
-        });
-        oscClient.send("/avatar/parameters/VRCSizeShifter/Rate/Meters", {
-            type: 'float',
-            value: 0
-        });
+        oscClient.sendSafeSS("Rate/Meters", "float", 0);
     })
     oscServer.addEventListener(["/avatar/parameters/VRCScaler/Rate/Centimeters", "/avatar/parameters/VRCSizeShifter/Rate/Centimeters"], (value) => {
         if (!currentSession || typeof value !== "number" || value === 0) return;
@@ -146,14 +140,7 @@ const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
         currentSession.setScaleRate(value * 100);
         currentSession.save();
 
-        oscClient.send("/avatar/parameters/VRCScaler/Rate/Centimeters", {
-            type: 'float',
-            value: 0
-        });
-        oscClient.send("/avatar/parameters/VRCSizeShifter/Rate/Centimeters", {
-            type: 'float',
-            value: 0
-        });
+        oscClient.sendSafeSS("Rate/Centimeters", "float", 0);
     })
     oscServer.addEventListener(["/avatar/parameters/VRCScaler/Settings/AutoRestore", "/avatar/parameters/VRCSizeShifter/Settings/AutoRestore"], (value) => {
         if (!currentSession || typeof value !== "boolean") return;
@@ -168,14 +155,7 @@ const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
         currentSession.resetHeight();
         currentSession.save();
 
-        oscClient.send("/avatar/parameters/VRCScaler/ResetHeight", {
-            type: 'boolean',
-            value: false
-        });
-        oscClient.send("/avatar/parameters/VRCSizeShifter/ResetHeight", {
-            type: 'boolean',
-            value: false
-        });
+        oscClient.sendSafeSS("ResetHeight", "boolean", false);
     })
     oscServer.addEventListener(["/avatar/parameters/VRCScaler/Settings/Reset", "/avatar/parameters/VRCSizeShifter/Settings/Reset"], (value) => {
         if (!currentSession || typeof value !== "boolean") return;
@@ -184,14 +164,7 @@ const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
         currentSession.reset();
         currentSession.save();
 
-        oscClient.send("/avatar/parameters/VRCScaler/Settings/Reset", {
-            type: 'boolean',
-            value: false
-        });
-        oscClient.send("/avatar/parameters/VRCSizeShifter/Settings/Reset", {
-            type: 'boolean',
-            value: false
-        });
+        oscClient.sendSafeSS("Settings/Reset", "boolean", false);
     })
     oscServer.addEventListener(["/avatar/parameters/VRCScaler/Settings/DefaultHeight", "/avatar/parameters/VRCSizeShifter/Settings/DefaultHeight"], (value) => {
         if (!currentSession || typeof value !== "boolean") return;
@@ -200,14 +173,7 @@ const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
         currentSession.defaultEyeHeight = currentSession.currentEyeHeight;
         currentSession.save();
 
-        oscClient.send("/avatar/parameters/VRCScaler/Settings/DefaultHeight", {
-            type: 'boolean',
-            value: false
-        });
-        oscClient.send("/avatar/parameters/VRCSizeShifter/Settings/DefaultHeight", {
-            type: 'boolean',
-            value: false
-        });
+        oscClient.sendSafeSS("Settings/DefaultHeight", "boolean", false);
     })
     oscServer.addEventListener(["/avatar/parameters/VRCScaler/Heartbeat", "/avatar/parameters/VRCSizeShifter/Heartbeat"], async () => {
         clearTimeout(heartbeatTimeout);
@@ -233,8 +199,10 @@ const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
         }, 1000);
     })
     setInterval(() => {
-        oscClient.send("/avatar/parameters/VRCScaler/Heartbeat", ['boolean', true]);
-        oscClient.send("/avatar/parameters/VRCSizeShifter/Heartbeat", ['boolean', true]);
+        oscClient.sendSafeSS("Heartbeat", "boolean", true).then((response)=> {
+            if (response.success) return;
+            loadingSpinner.message(`Waiting for connection (${response.error})`);
+        })
     }, 100);
 }
 const startShell = async (loadingSpinner: SpinnerResult)=> {
@@ -243,7 +211,7 @@ const startShell = async (loadingSpinner: SpinnerResult)=> {
     promptController = new AbortController();
 
     const action = await autocomplete({
-        message: 'Select an action:',
+        error: 'Select an action:',
         placeholder: 'Type to search...',
         initialValue: shellCurrentValue,
         options: [
@@ -294,7 +262,7 @@ const startShell = async (loadingSpinner: SpinnerResult)=> {
                 break;
             case 'scaling-rate':
                 const rate = await text({
-                    message: `Enter scaling rate (${ currentSession.scaleRateUnit === 0 ? 'm/s' : currentSession.scaleRateUnit === 1 ? 'cm/s' : '' }):`
+                    error: `Enter scaling rate (${ currentSession.scaleRateUnit === 0 ? 'm/s' : currentSession.scaleRateUnit === 1 ? 'cm/s' : '' }):`
                 })
                 if (typeof rate !== 'string') break;
                 currentSession.setScaleRate(parseFloat(rate));
@@ -323,13 +291,13 @@ const startShell = async (loadingSpinner: SpinnerResult)=> {
                 await currentSession.save();
                 break;
             case 'min-height':
-                value = await text({ message: "Enter minimum height (m):" })
+                value = await text({ error: "Enter minimum height (m):" })
                 if (typeof value !== 'string') break;
                 settings.minEyeHeight = parseFloat(value);
                 await settings.save();
                 break;
             case 'max-height':
-                value = await text({ message: "Enter maximum height (m):" })
+                value = await text({ error: "Enter maximum height (m):" })
                 if (typeof value !== 'string') break;
                 settings.maxEyeHeight = parseFloat(value);
                 await settings.save();
@@ -353,7 +321,7 @@ if (typeof params["osc-server-port"] !== "string" || typeof params["osc-server-h
 
 intro(`VRCSizeShifter v${packageJson.version}`)
 
-oscClient = new Client(params["osc-client-host"], parseInt(params["osc-client-port"]));
+oscClient = new OscClient(params["osc-client-host"], parseInt(params["osc-client-port"]));
 oscServer = new OscServer(params["osc-server-host"], parseInt(params["osc-server-port"]), async () => {
     log.success(
         `OSC: Server started on ${params["osc-server-host"]}:${params["osc-server-port"]}\n`+
@@ -362,6 +330,7 @@ oscServer = new OscServer(params["osc-server-host"], parseInt(params["osc-server
 
     const loadingSpinner = spinner()
     loadingSpinner.start('Waiting for connection');
+
     startAvatarHandlers();
     startVRCHandlers(loadingSpinner);
 })

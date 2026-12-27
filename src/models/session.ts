@@ -35,54 +35,23 @@ export class Session {
     // Setter Functions
     setEyeHeight(value: number) {
         this.currentEyeHeight = value;
-        oscClient.send('/avatar/eyeheight', {
-            type: 'float',
-            value: value
-        })
+        oscClient.sendSafe('/avatar/eyeheight', 'float', value)
     }
     setScaleState(value: number) {
         this.state = value;
-        oscClient.send('/avatar/parameters/VRCScaler/State', {
-            type: 'float',
-            value: value
-        });
-        oscClient.send('/avatar/parameters/VRCSizeShifter/State', {
-            type: 'float',
-            value: value
-        });
+        oscClient.sendSafeSS("State", "float", value);
     }
     setScaleRate(value: number) {
         this.scaleRate = value;
-        oscClient.send('/avatar/parameters/VRCScaler/Rate', {
-            type: 'float',
-            value: value / 100
-        });
-        oscClient.send('/avatar/parameters/VRCSizeShifter/Rate', {
-            type: 'float',
-            value: value / 100
-        });
+        oscClient.sendSafeSS("Rate", "float", value / 100);
     }
     setScaleRateUnit(value: number) {
         this.scaleRateUnit = value;
-        oscClient.send('/avatar/parameters/VRCScaler/Rate/Unit', {
-            type: 'float',
-            value: value
-        });
-        oscClient.send('/avatar/parameters/VRCSizeShifter/Rate/Unit', {
-            type: 'float',
-            value: value
-        });
+        oscClient.sendSafeSS("Rate/Unit", "float", value);
     }
     setAutoRestore(value: boolean) {
         this.autoRestore = value;
-        oscClient.send('/avatar/parameters/VRCScaler/Settings/AutoRestore', {
-            type: 'boolean',
-            value: value
-        });
-        oscClient.send('/avatar/parameters/VRCSizeShifter/Settings/AutoRestore', {
-            type: 'boolean',
-            value: value
-        });
+        oscClient.sendSafeSS("Settings/AutoRestore", "boolean", value);
     }
     updateScaleRate() {
         if (this.scaleRateUnit === Session.metersUnit) {
@@ -118,22 +87,25 @@ export class Session {
 
         Settings.fetch().then(settings => {
             scalerTimer = setInterval(() => {
-                if (!this.currentEyeHeight || !this.scaleRate) return;
+                if (!this.currentEyeHeight || !this.scaleRate) {
+                    if (scalerTimer) clearInterval(scalerTimer);
+                    return;
+                }
 
-                if (this.state === 0) {
+                if (this.state === Session.stopState) {
                     if (scalerTimer) clearInterval(scalerTimer);
                     this.setScaleState(Session.stopState);
                     return;
                 }
 
-                if (this.state === -1 && this.currentEyeHeight <= settings.minEyeHeight) {
+                if (this.state === Session.shrinkState && this.currentEyeHeight <= settings.minEyeHeight) {
                     if (scalerTimer) clearInterval(scalerTimer);
                     this.setEyeHeight(settings.minEyeHeight);
                     this.setScaleState(Session.stopState);
                     return;
                 }
 
-                if (this.state === 1 && this.currentEyeHeight >= settings.maxEyeHeight) {
+                if (this.state === Session.growState && this.currentEyeHeight >= settings.maxEyeHeight) {
                     if (scalerTimer) clearInterval(scalerTimer);
                     this.setEyeHeight(settings.maxEyeHeight);
                     this.setScaleState(Session.stopState);
