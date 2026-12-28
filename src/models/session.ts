@@ -69,6 +69,7 @@ export class Session {
     }
 
     // Reset Functions
+    // TODO: Add custom parameter reset
     reset() {
         if (!this.defaultEyeHeight) return;
         this.stopScale();
@@ -116,7 +117,6 @@ export class Session {
                     return;
                 }
 
-                // TODO: Change custom parameter path to /VRCSizeShifter/Custom/${parameter.name}
                 this.customParameters.forEach((parameter, index) => {
                     if (!parameter.state) return;
 

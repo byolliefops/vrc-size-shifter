@@ -97,9 +97,9 @@ const startAvatarHandlers = () => {
     })
 }
 
-// TODO: Add custom parameter value endpoint /VRCSizeShifter/Custom/${parameter.name}
-// TODO: Add custom parameter state endpoint /VRCSizeShifter/Custom/${parameter.name}/State
-// TODO: Add custom parameter auto reset on height reset setting endpoint /VRCSizeShifter/Custom/${parameter.name}/AutoReset
+// TODO: Add custom parameter value endpoint ${parameter.name}
+// TODO: Add custom parameter state endpoint ${parameter.name}/State
+// TODO: Add custom parameter auto reset on height reset setting endpoint ${parameter.name}/AutoReset
 const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
     oscServer.addEventListener(["/avatar/parameters/VRCScaler/State", '/avatar/parameters/VRCSizeShifter/State'], (value) => {
         if (!currentSession || typeof value !== "number") return;
@@ -291,11 +291,13 @@ const startShell = async (loadingSpinner: SpinnerResult)=> {
                     name: () => text({ message: "Custom Parameter: Name" }),
                     unit: ({results}) => select<0|1>({ message: `${results.name}: Unit`, options: [{ value: 0, label: "Meters" }, { value: 1, label: "Centimeters" }] }),
                     rate: ({results}) => text({ message: `${results.name}: (${results.unit == 0 ? "meter" : "centimeter"} per percent)` }),
+                    // TODO: Add auto reset toggle
                     state: ({results}) => confirm({ message: `${results.name}: State`, active: "Enabled", inactive: "Disabled" }),
                 })
                 currentSession.customParameters = [...currentSession.customParameters ?? [], new CustomParameter(value.name, parseFloat(value.rate), value.unit, false)];
                 await currentSession.save();
                 break;
+            // TODO: Add custom parameter editing and deletion
             case 'set-default-height':
                 currentSession.defaultEyeHeight = currentSession.currentEyeHeight;
                 await currentSession.save();
