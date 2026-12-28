@@ -1,6 +1,7 @@
 import {oscClient} from "@/index";
 import {fetchFile, saveFile} from "utils/filesystem";
 import {Settings} from "models/settings";
+import {CustomParameter} from "models/customParameters";
 
 const filePath = 'VRCSizeShifter_Sessions.json';
 let scalerTimer: NodeJS.Timeout | undefined;
@@ -19,10 +20,13 @@ export class Session {
     // Session Settings
     autoRestore: boolean = false;
 
+    // CustomParameters
+    customParameters: CustomParameter[] = new Array<CustomParameter>();
+
     // Units
     static metersUnit = 0;
-    static centimetersUnit = 1;
 
+    static centimetersUnit = 1;
     // States
     static growState = 1;
     static stopState = 0;
@@ -112,6 +116,19 @@ export class Session {
                     return;
                 }
 
+                // TODO: Change custom parameter path to /VRCSizeShifter/Custom/${parameter.name}
+                this.customParameters.forEach((parameter, index) => {
+                    if (!parameter.state) return;
+
+                    const scaleRate = this.scaleRateUnit == 0 ? this.scaleRate : this.scaleRate / 100;
+                    const paramRate = parameter.unit == 0 ? parameter.rate : parameter.rate / 100;
+                    const progress = ( this.state * ( scaleRate / paramRate ) ) / 100 / 100;
+                    parameter.value = Math.min(Math.max(parameter.value + progress, 0), 1);
+
+                    oscClient.sendSafe(`/avatar/parameters/${parameter.name}`, "float", parameter.value);
+                    this.customParameters[index] = parameter;
+                })
+
                 // Current Eye Height + State (-1/1) * ( ScaleRate (meters / centimeters) / 100 (iterations per second) )
                 let nextEyeHeight = this.currentEyeHeight + this.state * ( ( this.scaleRateUnit == 0 ? this.scaleRate : this.scaleRate / 100 ) / 100 );
                 this.setEyeHeight(Math.min(Math.max(nextEyeHeight, settings.minEyeHeight), settings.maxEyeHeight));
@@ -140,6 +157,7 @@ export class Session {
             session.scaleRate = sessionData.scaleRate;
             session.scaleRateUnit = sessionData.scaleRateUnit;
             session.autoRestore = sessionData.autoRestore;
+            session.customParameters = sessionData.customParameters;
         }
 
         return session;

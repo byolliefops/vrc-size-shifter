@@ -3,9 +3,10 @@ import {OscClient} from "models/oscClient";
 import {parseArgs} from "util";
 import {OscServer} from "models/oscServer";
 import {Session} from "models/session";
-import {autocomplete, intro, log, spinner, SpinnerResult, text, isCancel} from '@clack/prompts';
+import {autocomplete, intro, log, spinner, SpinnerResult, text, isCancel, group, select, confirm} from '@clack/prompts';
 import {Settings} from "models/settings";
 import packageJson from "../package.json" with { type: "json" };
+import {CustomParameter} from "models/customParameters";
 
 // Launch Args
 const { values: params } = parseArgs({
@@ -95,6 +96,10 @@ const startAvatarHandlers = () => {
         currentSession.currentEyeHeight = value;
     })
 }
+
+// TODO: Add custom parameter value endpoint /VRCSizeShifter/Custom/${parameter.name}
+// TODO: Add custom parameter state endpoint /VRCSizeShifter/Custom/${parameter.name}/State
+// TODO: Add custom parameter auto reset on height reset setting endpoint /VRCSizeShifter/Custom/${parameter.name}/AutoReset
 const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
     oscServer.addEventListener(["/avatar/parameters/VRCScaler/State", '/avatar/parameters/VRCSizeShifter/State'], (value) => {
         if (!currentSession || typeof value !== "number") return;
@@ -223,6 +228,9 @@ const startShell = async (loadingSpinner: SpinnerResult)=> {
             { value: 'scaling-rate', label: 'Set Speed', hint: 'Set the scaling speed' },
             { value: 'scaling-unit-meters', label: 'Set Unit: m/s', hint: 'Set the scaling unit to m/s' },
             { value: 'scaling-unit-centimeters', label: 'Set Unit: cm/s', hint: 'Set the scaling unit to cm/s' },
+            { value: 'divider5', label: '── Custom Parameters ──' },
+            { value: 'custom-add', label: 'Add Custom Parameters' },
+            { value: 'custom-edit', label: 'Edit Custom Parameters' },
             { value: 'divider3', label: '── Session Settings ──' },
             { value: 'set-default-height', label: 'Set Default Height', hint: `Set the default height to the current height` },
             { value: 'reset-height', label: 'Reset Height' },
@@ -276,6 +284,16 @@ const startShell = async (loadingSpinner: SpinnerResult)=> {
             case 'scaling-unit-centimeters':
                 currentSession.setScaleRateUnit(Session.centimetersUnit);
                 currentSession.updateScaleRate();
+                await currentSession.save();
+                break;
+            case 'custom-add':
+                value = await group({
+                    name: () => text({ message: "Custom Parameter: Name" }),
+                    unit: ({results}) => select<0|1>({ message: `${results.name}: Unit`, options: [{ value: 0, label: "Meters" }, { value: 1, label: "Centimeters" }] }),
+                    rate: ({results}) => text({ message: `${results.name}: (${results.unit == 0 ? "meter" : "centimeter"} per percent)` }),
+                    state: ({results}) => confirm({ message: `${results.name}: State`, active: "Enabled", inactive: "Disabled" }),
+                })
+                currentSession.customParameters = [...currentSession.customParameters ?? [], new CustomParameter(value.name, parseFloat(value.rate), value.unit, false)];
                 await currentSession.save();
                 break;
             case 'set-default-height':
