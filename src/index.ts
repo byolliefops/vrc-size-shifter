@@ -3,7 +3,17 @@ import {OscClient} from "models/oscClient";
 import {parseArgs} from "util";
 import {OscServer} from "models/oscServer";
 import {Session} from "models/session";
-import {autocomplete, intro, log, spinner, SpinnerResult, text, isCancel, group, select, confirm} from '@clack/prompts';
+import {
+    autocomplete,
+    intro,
+    log,
+    spinner,
+    SpinnerResult,
+    text,
+    group,
+    confirm,
+    cancel, isCancel, select
+} from '@clack/prompts';
 import {Settings} from "models/settings";
 import packageJson from "../package.json" with { type: "json" };
 import {CustomParameter} from "models/customParameters";
@@ -46,15 +56,39 @@ let shellCurrentValue: string = '';
 let promptController: AbortController;
 
 const startAvatarHandlers = () => {
-    oscServer.addEventListener("/avatar/change", async (avatarId) => {
+    oscServer.addReceiver("/avatar/change", async (avatarId) => {
         if (typeof avatarId !== "string" || !avatarId) return;
         firstEyeHeight = -1;
 
         if (currentSession) {
             currentSession.stopScale();
+            currentSession.customParameters.forEach(parameter => {
+                oscServer.removeReceiver(`/avatar/parameters/${parameter.name}`);
+                oscServer.removeReceiver(`/avatar/parameters/${parameter.name}/State`);
+                oscServer.removeReceiver(`/avatar/parameters/${parameter.name}/AutoReset`);
+            })
             await currentSession.save();
         }
         currentSession = await Session.fetch(avatarId);
+        currentSession.customParameters.forEach((parameter, index) => {
+            oscServer.addReceiver(`/avatar/parameters/${parameter.name}`, (value) => {
+                if (!currentSession || typeof value !== "number") return;
+                if (currentSession.customParameters[index].value === value) return;
+                currentSession.customParameters[index].value = value;
+            })
+            oscServer.addReceiver(`/avatar/parameters/${parameter.name}/State`, (value) => {
+                if (!currentSession || typeof value !== "boolean") return;
+                if (currentSession.customParameters[index].state === value) return;
+                currentSession.customParameters[index].state = value;
+                currentSession.save();
+            })
+            oscServer.addReceiver(`/avatar/parameters/${parameter.name}/AutoReset`, (value) => {
+                if (!currentSession || typeof value !== "boolean") return;
+                if (currentSession.customParameters[index].autoReset === value) return;
+                currentSession.customParameters[index].autoReset = value;
+                currentSession.save();
+            })
+        })
 
         if (!currentSession.currentEyeHeight || currentSession.currentEyeHeight < 0 || !currentSession.autoRestore) {
             const initializationWait = setInterval(async () => {
@@ -85,7 +119,8 @@ const startAvatarHandlers = () => {
         }
         currentSession.setAutoRestore(currentSession.autoRestore ?? false)
     })
-    oscServer.addEventListener("/avatar/eyeheight", (value) => {
+
+    oscServer.addReceiver("/avatar/eyeheight", (value) => {
         if (!currentSession || typeof value !== "number") return;
         if (currentSession.state !== Session.stopState) return;
 
@@ -97,11 +132,8 @@ const startAvatarHandlers = () => {
     })
 }
 
-// TODO: Add custom parameter value endpoint ${parameter.name}
-// TODO: Add custom parameter state endpoint ${parameter.name}/State
-// TODO: Add custom parameter auto reset on height reset setting endpoint ${parameter.name}/AutoReset
 const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
-    oscServer.addEventListener(["/avatar/parameters/VRCScaler/State", '/avatar/parameters/VRCSizeShifter/State'], (value) => {
+    oscServer.addReceiver(["/avatar/parameters/VRCScaler/State", '/avatar/parameters/VRCSizeShifter/State'], (value) => {
         if (!currentSession || typeof value !== "number") return;
         if (currentSession.state === value) return;
 
@@ -114,20 +146,20 @@ const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
         }
         currentSession.startScale();
     })
-    oscServer.addEventListener(["/avatar/parameters/VRCScaler/Rate", "/avatar/parameters/VRCSizeShifter/Rate"], (value) => {
+    oscServer.addReceiver(["/avatar/parameters/VRCScaler/Rate", "/avatar/parameters/VRCSizeShifter/Rate"], (value) => {
         if (!currentSession || typeof value !== "number") return;
         if (currentSession.scaleRate === (value * 100)) return;
         currentSession.scaleRate = value * 100;
         currentSession.save();
     })
-    oscServer.addEventListener(["/avatar/parameters/VRCScaler/Rate/Unit", "/avatar/parameters/VRCSizeShifter/Rate/Unit"], (value) => {
+    oscServer.addReceiver(["/avatar/parameters/VRCScaler/Rate/Unit", "/avatar/parameters/VRCSizeShifter/Rate/Unit"], (value) => {
         if (!currentSession || typeof value !== "number") return;
         if (currentSession.scaleRateUnit === value) return;
-        currentSession.scaleRateUnit = value;
+        currentSession.scaleRateUnit = <0|1>value;
         currentSession.updateScaleRate();
         currentSession.save();
     })
-    oscServer.addEventListener(["/avatar/parameters/VRCScaler/Rate/Meters", "/avatar/parameters/VRCSizeShifter/Rate/Meters"], (value) => {
+    oscServer.addReceiver(["/avatar/parameters/VRCScaler/Rate/Meters", "/avatar/parameters/VRCSizeShifter/Rate/Meters"], (value) => {
         if (!currentSession || typeof value !== "number" || value === 0) return;
         if (value === 0) return;
 
@@ -137,7 +169,7 @@ const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
 
         oscClient.sendSafeSS("Rate/Meters", "float", 0);
     })
-    oscServer.addEventListener(["/avatar/parameters/VRCScaler/Rate/Centimeters", "/avatar/parameters/VRCSizeShifter/Rate/Centimeters"], (value) => {
+    oscServer.addReceiver(["/avatar/parameters/VRCScaler/Rate/Centimeters", "/avatar/parameters/VRCSizeShifter/Rate/Centimeters"], (value) => {
         if (!currentSession || typeof value !== "number" || value === 0) return;
         if (value === 0) return;
 
@@ -147,13 +179,13 @@ const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
 
         oscClient.sendSafeSS("Rate/Centimeters", "float", 0);
     })
-    oscServer.addEventListener(["/avatar/parameters/VRCScaler/Settings/AutoRestore", "/avatar/parameters/VRCSizeShifter/Settings/AutoRestore"], (value) => {
+    oscServer.addReceiver(["/avatar/parameters/VRCScaler/Settings/AutoRestore", "/avatar/parameters/VRCSizeShifter/Settings/AutoRestore"], (value) => {
         if (!currentSession || typeof value !== "boolean") return;
         if (currentSession.autoRestore === value) return;
         currentSession.autoRestore = value;
         currentSession.save();
     })
-    oscServer.addEventListener(["/avatar/parameters/VRCScaler/ResetHeight", "/avatar/parameters/VRCSizeShifter/ResetHeight"], (value) => {
+    oscServer.addReceiver(["/avatar/parameters/VRCScaler/ResetHeight", "/avatar/parameters/VRCSizeShifter/ResetHeight"], (value) => {
         if (!currentSession || typeof value !== "boolean") return;
         if (!value) return;
 
@@ -162,7 +194,7 @@ const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
 
         oscClient.sendSafeSS("ResetHeight", "boolean", false);
     })
-    oscServer.addEventListener(["/avatar/parameters/VRCScaler/Settings/Reset", "/avatar/parameters/VRCSizeShifter/Settings/Reset"], (value) => {
+    oscServer.addReceiver(["/avatar/parameters/VRCScaler/Settings/Reset", "/avatar/parameters/VRCSizeShifter/Settings/Reset"], (value) => {
         if (!currentSession || typeof value !== "boolean") return;
         if (!value) return;
 
@@ -171,7 +203,7 @@ const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
 
         oscClient.sendSafeSS("Settings/Reset", "boolean", false);
     })
-    oscServer.addEventListener(["/avatar/parameters/VRCScaler/Settings/DefaultHeight", "/avatar/parameters/VRCSizeShifter/Settings/DefaultHeight"], (value) => {
+    oscServer.addReceiver(["/avatar/parameters/VRCScaler/Settings/DefaultHeight", "/avatar/parameters/VRCSizeShifter/Settings/DefaultHeight"], (value) => {
         if (!currentSession || typeof value !== "boolean") return;
         if (!value) return;
 
@@ -180,7 +212,7 @@ const startVRCHandlers = (loadingSpinner: SpinnerResult)=> {
 
         oscClient.sendSafeSS("Settings/DefaultHeight", "boolean", false);
     })
-    oscServer.addEventListener(["/avatar/parameters/VRCScaler/Heartbeat", "/avatar/parameters/VRCSizeShifter/Heartbeat"], async () => {
+    oscServer.addReceiver(["/avatar/parameters/VRCScaler/Heartbeat", "/avatar/parameters/VRCSizeShifter/Heartbeat"], async () => {
         clearTimeout(heartbeatTimeout);
 
         if (!isOSCConnected && currentSession) {
@@ -216,7 +248,7 @@ const startShell = async (loadingSpinner: SpinnerResult)=> {
     promptController = new AbortController();
 
     const action = await autocomplete({
-        error: 'Select an action:',
+        message: 'Select an action:',
         placeholder: 'Type to search...',
         initialValue: shellCurrentValue,
         options: [
@@ -249,7 +281,7 @@ const startShell = async (loadingSpinner: SpinnerResult)=> {
         }
     });
 
-    let value;
+    let response;
     if (typeof action === 'string') shellCurrentValue = action;
     if (currentSession && isOSCConnected) {
         switch (action) {
@@ -270,10 +302,24 @@ const startShell = async (loadingSpinner: SpinnerResult)=> {
                 break;
             case 'scaling-rate':
                 const rate = await text({
-                    error: `Enter scaling rate (${ currentSession.scaleRateUnit === 0 ? 'm/s' : currentSession.scaleRateUnit === 1 ? 'cm/s' : '' }):`
+                    message: `Enter scaling rate per second:`,
+                    placeholder: "5m, 0.5cm",
+                    validate: response => {
+                        if (!response) {
+                            return Error("You must specify a response.");
+                        }
+                        if (!parseFloat(response)) {
+                            return Error("You must specify a valid response.");
+                        }
+                        if (!response?.includes("cm") && !response?.includes("m")) {
+                            return Error("You must specify a unit. (ex.: 0.5m, 0.5cm)")
+                        }
+                    }
                 })
                 if (typeof rate !== 'string') break;
+                const unit= rate.includes("cm") ? Session.centimetersUnit : Session.metersUnit;
                 currentSession.setScaleRate(parseFloat(rate));
+                currentSession.setScaleRateUnit(unit);
                 await currentSession.save();
                 break;
             case 'scaling-unit-meters':
@@ -287,17 +333,155 @@ const startShell = async (loadingSpinner: SpinnerResult)=> {
                 await currentSession.save();
                 break;
             case 'custom-add':
-                value = await group({
-                    name: () => text({ message: "Custom Parameter: Name" }),
-                    unit: ({results}) => select<0|1>({ message: `${results.name}: Unit`, options: [{ value: 0, label: "Meters" }, { value: 1, label: "Centimeters" }] }),
-                    rate: ({results}) => text({ message: `${results.name}: (${results.unit == 0 ? "meter" : "centimeter"} per percent)` }),
-                    // TODO: Add auto reset toggle
-                    state: ({results}) => confirm({ message: `${results.name}: State`, active: "Enabled", inactive: "Disabled" }),
+                const parameterName = await text({
+                    message: "Enter the parameter name: (do not include /avatar/parameters)" ,
+                    validate: response => {
+                        if (!response) {
+                            return Error("You must specify a response.");
+                        }
+                    }
+                });
+                if (typeof parameterName !== 'string') break;
+
+                const parameterRate = await text({
+                    message: `Enter the increase speed of the parameter: (cms or meters per %)`,
+                    placeholder: "5m, 0.5cm",
+                    validate: response => {
+                        if (!response) {
+                            return Error("You must specify a response.");
+                        }
+                        if (!parseFloat(response)) {
+                            return Error("You must specify a valid response.");
+                        }
+                        if (!response?.includes("cm") && !response?.includes("m")) {
+                            return Error("You must specify a unit. (ex.: 0.5m, 0.5cm)")
+                        }
+                    }
+                });
+                if (typeof parameterRate !== 'string') break;
+                const parameterUnit= parameterRate.includes("cm") ? Session.centimetersUnit : Session.metersUnit;
+
+                const parameterState = await confirm({
+                    message: `Enable the parameter:`,
+                    active: "Yes",
+                    inactive: "No"
                 })
-                currentSession.customParameters = [...currentSession.customParameters ?? [], new CustomParameter(value.name, parseFloat(value.rate), value.unit, false)];
+                if (typeof parameterState !== 'boolean') break;
+
+                const parameterAutoReset = await confirm({
+                    message: `Reset the parameter when the height is reset:`,
+                    active: "Yes",
+                    inactive: "No"
+                });
+                if (typeof parameterAutoReset !== 'boolean') break;
+
+                const newParameter = new CustomParameter(parameterName, parseFloat(parameterRate), parameterUnit, parameterState, parameterAutoReset);
+                currentSession.customParameters = [...currentSession.customParameters ?? [], newParameter];
+
                 await currentSession.save();
                 break;
-            // TODO: Add custom parameter editing and deletion
+            case 'custom-edit':
+                const parameterListMenu = async (menuFunction: Function) => {
+                    const parameterOptions = currentSession.customParameters.map(((parameter, index) => {
+                        return {
+                            value: index,
+                            label: parameter.name
+                        }
+                    }))
+
+                    const selectedParameter = await select({
+                        message: "Select a parameter to edit:",
+                        options: [
+                            ...parameterOptions,
+                            { label: "Return to main menu", value: -1 }
+                        ]
+                    })
+
+                    if (selectedParameter === -1 || typeof selectedParameter !== "number") return;
+
+                    await menuFunction({
+                        index: selectedParameter,
+                        parameter: currentSession.customParameters[selectedParameter]
+                    });
+                }
+                const editMenu =  async (selectedParameter: { index: number, parameter: CustomParameter }, selectedOption: string = "") => {
+                    const editResponse = await select({
+                        message: "Select an option to edit:",
+                        options: [
+                            { label: `Enabled: ${selectedParameter.parameter.state}`, value: "state" },
+                            { label: `Parameter name: ${selectedParameter.parameter.name}`, value: "name" },
+                            { label: `Speed: ${selectedParameter.parameter.rate}${selectedParameter.parameter.unit == 0 ? "m" : "cm"}/%`, value: "rate" },
+                            { label: `Auto reset: ${selectedParameter.parameter.autoReset}`, value: "autoReset" },
+                            { label: `Delete`, value: "delete" },
+                            { label: "Return to parameters", value: "exit" },
+                        ],
+                        initialValue: selectedOption
+                    })
+
+                    switch (editResponse) {
+                        case "name":
+                            const name = await text({
+                                message: "Enter the parameter name: (do not include /avatar/parameters)" ,
+                                validate: response => {
+                                    if (!response) {
+                                        return Error("You must specify a response.");
+                                    }
+                                }
+                            })
+
+                            if (typeof name !== "string") break;
+                            currentSession.customParameters[selectedParameter.index].name = name;
+
+                            break;
+                        case "rate":
+                            const rate = await text({
+                                message: `Enter the increase speed of the parameter: (cms or meters per %)`,
+                                placeholder: "5m, 0.5cm",
+                                validate: response => {
+                                    if (!response) {
+                                        return Error("You must specify a response.");
+                                    }
+                                    if (!parseFloat(response)) {
+                                        return Error("You must specify a valid response.");
+                                    }
+                                    if (!response?.includes("cm") && !response?.includes("m")) {
+                                        return Error("You must specify a unit. (ex.: 0.5m, 0.5cm)")
+                                    }
+                                }
+                            });
+
+                            if (typeof rate !== 'string') break;
+                            currentSession.customParameters[selectedParameter.index].rate = parseFloat(rate);
+                            currentSession.customParameters[selectedParameter.index].unit = rate.includes("cm") ? Session.centimetersUnit : Session.metersUnit;
+
+                            break;
+                        case "autoReset":
+                            currentSession.customParameters[selectedParameter.index].autoReset = !currentSession.customParameters[selectedParameter.index].autoReset;
+                            break;
+                        case "state":
+                            currentSession.customParameters[selectedParameter.index].state = !currentSession.customParameters[selectedParameter.index].state;
+                            break;
+                        case "delete":
+                            const response = await confirm({
+                                message: `Confirm the deletion of the parameter "${selectedParameter.parameter.name}":`,
+                                active: "Yes",
+                                inactive: "No"
+                            })
+                            if (!response) break;
+                            currentSession.customParameters = currentSession.customParameters.filter(parameter => !parameter.name.includes(selectedParameter.parameter.name));
+                            await currentSession.save();
+                            await parameterListMenu(editMenu)
+                            return;
+                        default:
+                            await parameterListMenu(editMenu)
+                            return;
+                    }
+
+                    await currentSession.save();
+                    await editMenu(selectedParameter, typeof editResponse == "string" ? editResponse : selectedOption);
+                }
+                await parameterListMenu(editMenu);
+                break;
             case 'set-default-height':
                 currentSession.defaultEyeHeight = currentSession.currentEyeHeight;
                 await currentSession.save();
@@ -311,15 +495,15 @@ const startShell = async (loadingSpinner: SpinnerResult)=> {
                 await currentSession.save();
                 break;
             case 'min-height':
-                value = await text({ error: "Enter minimum height (m):" })
-                if (typeof value !== 'string') break;
-                settings.minEyeHeight = parseFloat(value);
+                response = await text({ message: "Enter minimum height (m):" })
+                if (typeof response !== 'string') break;
+                settings.minEyeHeight = parseFloat(response);
                 await settings.save();
                 break;
             case 'max-height':
-                value = await text({ error: "Enter maximum height (m):" })
-                if (typeof value !== 'string') break;
-                settings.maxEyeHeight = parseFloat(value);
+                response = await text({ message: "Enter maximum height (m):" })
+                if (typeof response !== 'string') break;
+                settings.maxEyeHeight = parseFloat(response);
                 await settings.save();
                 break;
             case 'reset-vrcsizeshifter-settings':

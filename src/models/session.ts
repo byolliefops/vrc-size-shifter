@@ -15,7 +15,7 @@ export class Session {
     // Scaling Data
     state: number = 0;
     scaleRate: number = 1;
-    scaleRateUnit: number = 0; // 0: meters, 1: centimeters
+    scaleRateUnit: 0|1 = 0; // 0: meters, 1: centimeters
 
     // Session Settings
     autoRestore: boolean = false;
@@ -24,9 +24,9 @@ export class Session {
     customParameters: CustomParameter[] = new Array<CustomParameter>();
 
     // Units
-    static metersUnit = 0;
+    static metersUnit: 0 = 0;
+    static centimetersUnit: 1 = 1;
 
-    static centimetersUnit = 1;
     // States
     static growState = 1;
     static stopState = 0;
@@ -49,7 +49,7 @@ export class Session {
         this.scaleRate = value;
         oscClient.sendSafeSS("Rate", "float", value / 100);
     }
-    setScaleRateUnit(value: number) {
+    setScaleRateUnit(value: 0|1) {
         this.scaleRateUnit = value;
         oscClient.sendSafeSS("Rate/Unit", "float", value);
     }
@@ -69,7 +69,6 @@ export class Session {
     }
 
     // Reset Functions
-    // TODO: Add custom parameter reset
     reset() {
         if (!this.defaultEyeHeight) return;
         this.stopScale();
@@ -77,12 +76,22 @@ export class Session {
         this.setScaleRateUnit(Session.metersUnit)
         this.setScaleState(Session.stopState);
         this.setScaleRate(1);
+        this.resetCustomParameters()
     }
     resetHeight() {
         if (!this.defaultEyeHeight) return;
         this.stopScale();
         this.setScaleState(Session.stopState);
         this.setEyeHeight(this.defaultEyeHeight);
+        this.resetCustomParameters(true)
+    }
+    resetCustomParameters(autoReset: boolean = false) {
+        const parameters = autoReset ? this.customParameters.filter(parameter => parameter.autoReset) : this.customParameters;
+        parameters.forEach((parameter, index) => {
+            parameter.value = 0;
+            oscClient.sendSafe(`/avatar/parameters/${parameter.name}`, "float", 0);
+            this.customParameters[index] = parameter;
+        })
     }
 
     // Scale Controllers
