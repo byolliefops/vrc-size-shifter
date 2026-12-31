@@ -12,7 +12,7 @@ class Receiver {
     }
 }
 
-export class OscServer {
+export class OSCServer {
     server: Server | undefined;
     receivers: Receiver[] = [];
 

@@ -1,11 +1,26 @@
-import {oscClient} from "@/index";
-import {fetchFile, saveFile} from "utils/filesystem";
-import {Settings} from "models/settings";
-import {CustomParameter} from "models/customParameters";
+import {fetchFile, saveFile} from "@/utils/filesystem";
+import {Settings} from "models/Settings";
+import {vrcSizeShifter} from "@/index";
 
 const filePath = 'VRCSizeShifter_Sessions.json';
 let scalerTimer: NodeJS.Timeout | undefined;
 
+export class CustomParameter {
+    state: boolean;
+    name: string;
+    rate: number;
+    value: number = 0;
+    autoReset: boolean = false;
+    unit: 0|1;
+
+    constructor(name: string, rate: number, unit: 0|1, state: boolean = true, autoReset: boolean = false) {
+        this.name = name;
+        this.rate = rate;
+        this.unit = unit;
+        this.state = state;
+        this.autoReset = autoReset;
+    }
+}
 export class Session {
     // Avatar Data
     avatarId: string;
@@ -39,23 +54,23 @@ export class Session {
     // Setter Functions
     setEyeHeight(value: number) {
         this.currentEyeHeight = value;
-        oscClient.sendSafe('/avatar/eyeheight', 'float', value)
+        vrcSizeShifter.oscClient.sendSafe('/avatar/eyeheight', 'float', value)
     }
     setScaleState(value: number) {
         this.state = value;
-        oscClient.sendSafeSS("State", "float", value);
+        vrcSizeShifter.oscClient.sendSafeSS("State", "float", value);
     }
     setScaleRate(value: number) {
         this.scaleRate = value;
-        oscClient.sendSafeSS("Rate", "float", value / 100);
+        vrcSizeShifter.oscClient.sendSafeSS("Rate", "float", value / 100);
     }
     setScaleRateUnit(value: 0|1) {
         this.scaleRateUnit = value;
-        oscClient.sendSafeSS("Rate/Unit", "float", value);
+        vrcSizeShifter.oscClient.sendSafeSS("Rate/Unit", "float", value);
     }
     setAutoRestore(value: boolean) {
         this.autoRestore = value;
-        oscClient.sendSafeSS("Settings/AutoRestore", "boolean", value);
+        vrcSizeShifter.oscClient.sendSafeSS("Settings/AutoRestore", "boolean", value);
     }
     updateScaleRate() {
         if (this.scaleRateUnit === Session.metersUnit) {
@@ -89,7 +104,7 @@ export class Session {
         const parameters = autoReset ? this.customParameters.filter(parameter => parameter.autoReset) : this.customParameters;
         parameters.forEach((parameter, index) => {
             parameter.value = 0;
-            oscClient.sendSafe(`/avatar/parameters/${parameter.name}`, "float", 0);
+            vrcSizeShifter.oscClient.sendSafe(`/avatar/parameters/${parameter.name}`, "float", 0);
             this.customParameters[index] = parameter;
         })
     }
@@ -134,7 +149,7 @@ export class Session {
                     const progress = ( this.state * ( scaleRate / paramRate ) ) / 100 / 100;
                     parameter.value = Math.min(Math.max(parameter.value + progress, 0), 1);
 
-                    oscClient.sendSafe(`/avatar/parameters/${parameter.name}`, "float", parameter.value);
+                    vrcSizeShifter.oscClient.sendSafe(`/avatar/parameters/${parameter.name}`, "float", parameter.value);
                     this.customParameters[index] = parameter;
                 })
 

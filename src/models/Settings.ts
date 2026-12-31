@@ -1,4 +1,4 @@
-import {fetchFile, saveFile} from "utils/filesystem";
+import {fetchFile, saveFile} from "@/utils/filesystem";
 
 const filePath = 'VRCSizeShifter_Settings.json';
 

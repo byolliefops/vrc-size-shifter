@@ -1,6 +1,6 @@
 import {Client} from "node-osc";
 
-export class OscClient extends Client {
+export class OSCClient extends Client {
     async sendSafeSS(parameter: string, type: "float"|"boolean", value: number|boolean) {
         try {
             await this.send(`/avatar/parameters/VRCScaler/${parameter}`, { type, value });
